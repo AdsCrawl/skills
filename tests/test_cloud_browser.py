@@ -112,20 +112,19 @@ class LifecycleTests(unittest.TestCase):
             self.assertNotIn("authorization", headers)
             self.assertNotIn("cookie", headers)
 
-    def test_full_lifecycle_and_restart_resend_proxy(self):
+    def test_full_lifecycle_saves_proxy_and_restarts_with_saved_settings(self):
         path = "/cloud-browsers/" + PROFILE_ID
         with MockAPI() as api:
             api.expect("POST", "/cloud-browsers", 201, {"ok": True, "id": PROFILE_ID})
             result = self.cli(api, "create", "--remark", "test lifecycle")
             self.assertEqual(json.loads(result.stdout)["id"], PROFILE_ID)
             self.assertEqual(api.calls[-1][3], {"remark": "test lifecycle",
-                "browserSettings": {"viewport": {"width": 1440, "height": 900}}})
+                "browserSettings": {"viewport": {"width": 1440, "height": 900}, "proxy": {"server": "http://proxy.example.com:8080", "username": USER, "password": PASSWORD}}})
             for scheme in ("http", "socks5"):
                 server = scheme + "://proxy.example.com:8080"
                 api.expect("POST", path + "/start", 200, {"ok": True, **profile("running")})
                 self.cli(api, "start", PROFILE_ID, env={"ADSCRAWL_PROXY_SERVER": server})
-                self.assertEqual(api.calls[-1][3], {"proxy": {
-                    "server": server, "username": USER, "password": PASSWORD}})
+                self.assertEqual(api.calls[-1][3], {})
                 self.assertEqual(api.calls[-1][2].get("Content-Type"), "application/json")
                 api.expect("GET", path, 200, profile("running"))
                 self.assertEqual(json.loads(self.cli(api, "get", PROFILE_ID).stdout), {
@@ -145,24 +144,40 @@ class LifecycleTests(unittest.TestCase):
             self.assertTrue(all(body is None for method, url, _, body in api.calls if url.endswith("/stop")))
             self.assert_complete(api)
 
-    def test_missing_or_invalid_proxy_fails_before_network(self):
-        cases = [None, "", "http://proxy.example.com", "https://proxy.example.com:8080",
-                 "socks5://proxy.example.com:0", "http://proxy.example.com:65536",
-                 "http://user:password@proxy.example.com:8080", "http://proxy.example.com:8080/path"]
+    def test_create_routes_and_start_ignores_proxy_overrides(self):
+        clear_proxy = {"ADSCRAWL_PROXY_SERVER": None, "ADSCRAWL_PROXY_USERNAME": None, "ADSCRAWL_PROXY_PASSWORD": None}
+        with MockAPI() as api:
+            for options, expected in [((), "GLOBAL"), (("--country", "US"), "US")]:
+                api.expect("POST", "/cloud-browsers", 201, {"ok": True, "id": PROFILE_ID})
+                self.cli(api, "create", *options, env=clear_proxy)
+                self.assertEqual(api.calls[-1][3]["browserSettings"]["countryCode"], expected)
+            api.expect("POST", "/cloud-browsers/profile-1/start", 200, {"ok": True, **profile("running")})
+            self.cli(api, "start", PROFILE_ID, "--without-cdp", env={"ADSCRAWL_PROXY_SERVER": "invalid"})
+            self.assertEqual(api.calls[-1][3], {"includeCdp": False})
+            api.expect("POST", "/cloud-browsers/profile-1/start", 200, {"ok": True, **profile("running")})
+            self.cli(api, "start", PROFILE_ID, env=clear_proxy)
+            self.assertEqual(api.calls[-1][3], {})
+            self.assert_complete(api)
+
+    def test_invalid_create_routing_fails_before_network(self):
+        cases = [None, "", "http://proxy.example.com", "socks5://proxy.example.com:0",
+                 "http://proxy.example.com:65536", "http://user:password@proxy.example.com:8080",
+                 "http://proxy.example.com:8080/path"]
         with MockAPI() as api:
             for server in cases:
-                with self.subTest(server=server):
-                    self.cli(api, "start", PROFILE_ID, success=False, env={"ADSCRAWL_PROXY_SERVER": server})
+                self.cli(api, "create", success=False, env={"ADSCRAWL_PROXY_SERVER": server})
             for user, password in [(None, PASSWORD), (USER, None), ("", ""), (USER, " ")]:
-                self.cli(api, "start", PROFILE_ID, success=False,
-                         env={"ADSCRAWL_PROXY_USERNAME": user, "ADSCRAWL_PROXY_PASSWORD": password})
+                self.cli(api, "create", success=False, env={"ADSCRAWL_PROXY_USERNAME": user, "ADSCRAWL_PROXY_PASSWORD": password})
+            self.cli(api, "create", "--country", "US", success=False)
+            self.cli(api, "create", "--country", "us", success=False,
+                     env={"ADSCRAWL_PROXY_SERVER": None, "ADSCRAWL_PROXY_USERNAME": None, "ADSCRAWL_PROXY_PASSWORD": None})
             self.assertEqual(api.calls, [])
 
-    def test_unauthenticated_proxy_omits_both_credentials(self):
+    def test_unauthenticated_proxy_is_saved_without_credentials(self):
         with MockAPI() as api:
-            api.expect("POST", "/cloud-browsers/profile-1/start", 200, {"ok": True, **profile("running")})
-            self.cli(api, "start", PROFILE_ID, env={"ADSCRAWL_PROXY_USERNAME": None, "ADSCRAWL_PROXY_PASSWORD": None})
-            self.assertEqual(api.calls[-1][3], {"proxy": {"server": "http://proxy.example.com:8080"}})
+            api.expect("POST", "/cloud-browsers", 201, {"ok": True, "id": PROFILE_ID})
+            self.cli(api, "create", env={"ADSCRAWL_PROXY_USERNAME": None, "ADSCRAWL_PROXY_PASSWORD": None})
+            self.assertEqual(api.calls[-1][3]["browserSettings"]["proxy"], {"server": "http://proxy.example.com:8080"})
             self.assert_complete(api)
 
     def test_errors_are_not_retried_or_leaked(self):
