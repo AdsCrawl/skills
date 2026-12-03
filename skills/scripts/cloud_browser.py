@@ -64,13 +64,13 @@ def proxy_from_env():
     password = os.environ.get("ADSCRAWL_PROXY_PASSWORD")
     try:
         url = urllib.parse.urlsplit(server)
-        if (url.scheme not in {"http", "socks5"} or not url.hostname
+        if (url.scheme not in {"http", "https", "socks5"} or not url.hostname
                 or not url.port or url.username is not None or url.password is not None
                 or url.path not in ("", "/") or url.query or url.fragment
                 or any(c.isspace() for c in server)):
             raise ValueError
     except ValueError:
-        raise LifecycleError("Set ADSCRAWL_PROXY_SERVER to http://host:port or socks5://host:port.") from None
+        raise LifecycleError("Set ADSCRAWL_PROXY_SERVER to an HTTP, HTTPS or SOCKS5 URL with an explicit port.") from None
     proxy = {"server": server}
     if username is not None or password is not None:
         if not username or not password or not username.strip() or not password.strip():
@@ -172,15 +172,18 @@ def positive_float(value):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--request-timeout", type=positive_float, default=60)
+    parser.add_argument("--request-timeout", type=positive_float, default=200)
     commands = parser.add_subparsers(dest="command", required=True)
     create = commands.add_parser("create", help="Save a configuration; does not start it")
     create.add_argument("--remark", default="API lifecycle example")
+    create.add_argument("--country", help="Save a managed country code (default GLOBAL without a proxy)")
     listing = commands.add_parser("list", help="List safe profile states and user quota")
     listing.add_argument("--page", type=positive_int, default=1)
     for name in ("get", "start", "stop"):
         command = commands.add_parser(name)
         command.add_argument("id")
+        if name == "start":
+            command.add_argument("--without-cdp", action="store_true")
         if name == "stop":
             command.add_argument("--poll-attempts", type=positive_int, default=30)
             command.add_argument("--poll-interval", type=positive_float, default=2)
@@ -193,8 +196,19 @@ def main():
         if args.command == "create":
             if len(args.remark.strip()) > 255:
                 raise LifecycleError("Remark must be at most 255 characters after trimming.")
+            settings = {"viewport": {"width": 1440, "height": 900}}
+            has_proxy = any(name in os.environ for name in ("ADSCRAWL_PROXY_SERVER", "ADSCRAWL_PROXY_USERNAME", "ADSCRAWL_PROXY_PASSWORD"))
+            if args.country and has_proxy:
+                raise LifecycleError("Choose --country or proxy environment variables, not both.")
+            if has_proxy:
+                settings["proxy"] = proxy_from_env()
+            else:
+                country = args.country if args.country is not None else "GLOBAL"
+                if country != "GLOBAL" and not re.fullmatch(r"[A-Z]{2}", country):
+                    raise LifecycleError("--country must be GLOBAL or a two-letter uppercase code.")
+                settings["countryCode"] = country
             _, data = client.request("POST", path, {"remark": args.remark,
-                "browserSettings": {"viewport": {"width": 1440, "height": 900}}}, expected=(201,))
+                "browserSettings": settings}, expected=(201,))
             if data.get("ok") is not True:
                 raise LifecycleError("Create was not confirmed; inspect the profile list before repeating.")
             result = {"ok": True, "id": identifier(data.get("id"))}
@@ -211,7 +225,7 @@ def main():
             _, data = client.request("GET", path)
             result = profile_summary(data)
         elif args.command == "start":
-            _, data = client.request("POST", path + "/start", {"proxy": proxy_from_env()})
+            _, data = client.request("POST", path + "/start", ({"includeCdp": False} if args.without_cdp else {}))
             runtime = runtime_summary(data)
             if data.get("ok") is not True or runtime["status"] != "running":
                 raise LifecycleError("Start was not confirmed running; query the profile before retrying.")
