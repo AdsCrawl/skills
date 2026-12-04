@@ -5,7 +5,7 @@ description: Read rendered pages, extract JSON, capture screenshots, or automate
 
 # AdsCrawl browser workflows
 
-Use AdsCrawl when the task needs a rendered page, a hosted browser, or a saved browser profile. Select the smallest workflow that completes the task. These instructions follow the December 3, 2026 API contract; consult the linked endpoint reference for fields and limits.
+Use AdsCrawl when the task needs a rendered page, a hosted browser, or a saved browser profile. Select the smallest workflow that completes the task. These instructions follow the December 4, 2026 API contract; consult the linked endpoint reference for fields and limits.
 
 ## Authentication and workflow selection
 
@@ -74,7 +74,7 @@ Reference: https://docs.adscrawl.net/api-reference/screenshot
 
 Profile list/create/get/PATCH/DELETE/start/stop require an account API key. CDP and file endpoints also accept the documented signed-in session authentication. PATCH `browserSettings` replaces the whole object except omitted `cookies` retain the saved cookies; `cookies: []` clears them for the next start. `/cloud-browsers/launch` is removed and returns 410.
 
-Up to four CDP connections share one session. For file inputs, call `Browser.getFileLease` on the WebSocket that will use the file, upload with that lease, then pass the returned remote path to CDP. Keep that WebSocket open; lease roots and paths belong to it. The file guide documents upload/download limits and cleanup.
+Up to four CDP connections share one session. Call `AdsCrawl.getFileLease` on the root WebSocket (without a page sessionId). Upload raw bytes with the returned connectionId and leaseId plus the endpoint cdpToken. Pass exactly one returned `fileId` to `DOM.setFileInputFiles` on a page session of that same connection, with backendNodeId and the current loaderId. File IDs are not local paths. Keep the root WebSocket open. See [CDP file transfers](references/cloud-browser-files.md) for upload/download limits and cleanup.
 
 References:
 - https://docs.adscrawl.net/api-reference/cloud-browsers-create
@@ -100,6 +100,8 @@ Reference: https://docs.adscrawl.net/api-reference/similar-sites
 ## MCP and failure handling
 
 The browser MCP endpoint is `https://api.adscrawl.net/mcp` with Streamable HTTP and secret `x-api-key`. Discover the current tools; `browser_open` → `browser_read` → `browser_close` uses a billed temporary session. Confirm `confirmed: true` after closing. MCP `browser_screenshot` publishes a public JPEG, distinct from HTTP screenshot's public PNG URL; obtain permission to publish before calling it.
+
+Some MCP clients expose `formats` as strings only. For configured JSON objects or file operations not exposed as tools, use the documented HTTP API or an updated SDK. Do not assume an `extra` field overrides typed fields; verify the client schema or use HTTP.
 
 The separate `https://docs.adscrawl.net/mcp` searches documentation. It does not execute browser actions. For API changes, read the endpoint's current page through https://docs.adscrawl.net/llms.txt.
 
