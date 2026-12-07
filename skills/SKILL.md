@@ -38,7 +38,7 @@ curl --fail-with-body -sS --max-time 160 \
 
 Use `domcontentloaded` for ordinary pages, `load` when assets matter, and `networkidle` only when the page stops making requests. Check whether output is the requested content or an error/login/challenge page. An article-extraction error may justify page mode or HTML; do not automatically repeat metered requests.
 
-`maxAge` is in milliseconds. `maxAge: 0` bypasses snapshot reads; `storeInCache: false` also skips writes. The default capture budget is 120000 ms, with up to 30 extra seconds for delivery; use about 160 seconds for the HTTP client at that default. Requests including screenshots capture selected outputs from the same browser state. Including JSON costs 5 credits once per request; non-JSON outputs cost 1 credit per request. Accepted tasks can still be charged if execution fails.
+`maxAge` is in milliseconds. `maxAge: 0` bypasses snapshot reads; `storeInCache: false` also skips writes. The default capture budget is 120000 ms, with up to 30 extra seconds for delivery; use about 160 seconds for the HTTP client at that default. Requests including screenshots capture selected outputs from the same browser state. Basic web fetch costs 1 credit per page, rendered extraction 5, viewport screenshots 5 per image, full-page screenshots 10, and standard automation templates 10 per task. Complex templates are quoted separately. Managed tasks reserve credits before execution and settle against delivery; a platform failure with no agreed result releases the reservation. Included internal CDP and retries are not charged again.
 
 Reference: https://docs.adscrawl.net/api-reference/html
 
@@ -65,12 +65,12 @@ Reference: https://docs.adscrawl.net/api-reference/screenshot
 ## Persistent Cloud Browser: CDP + Live
 
 1. Create a profile using `POST /cloud-browsers`. Save cookies, fingerprint and routing in `browserSettings`. Choose a managed `countryCode` or custom `proxy`, never both. Omitting both defaults to `GLOBAL`. Create does not start a runtime.
-2. Start with `POST /cloud-browsers/{id}/start` and `{}`. It uses saved settings; proxy/cookie overrides in the start body do not change them. `includeCdp` defaults to true. Starting and external CDP require an active paid plan.
+2. Start with `POST /cloud-browsers/{id}/start` and `{}`. It uses saved settings; proxy/cookie overrides in the start body do not change them. `includeCdp` defaults to true. Free includes one running Cloud Browser; external CDP shares its runtime billing.
 3. Read `runtime.sessionId`, `runtime.cdpBaseUrl` and `runtime.connectUrl`. The profile ID persists; each new run has a session ID. The CDP URL is a signed WebSocket endpoint; Live requires the profile owner's login.
 4. If CDP is null, inspect the top-level `cdpErrorCode`. The browser may already be running. GET `/cloud-browsers/{id}/sessions/{sessionId}/cdp-endpoint` for a fresh connection URL; do not restart just to obtain CDP. Inspect status before retrying an uncertain start.
 5. Connect a CDP-capable Agent tool. Playwright can use `chromium.connectOverCDP(cdpBaseUrl)`; Puppeteer uses `puppeteer.connect({browserWSEndpoint: cdpBaseUrl})` for this signed Cloud Browser WebSocket. Codex, Claude Code and other agents need a compatible browser tool configured by their host.
 6. At login, OTP or CAPTCHA, pause automated input and return the Live link privately to the owner. Let the person complete the step, then ask the Agent to reread the page and continue. Watch Live to supervise work and adjust the Agent's plan. Entering secrets in Live avoids putting them in chat; it does not isolate a signed-in session from a connected Agent.
-7. Call `POST /cloud-browsers/{id}/stop` when done. Billing is 1 credit per started minute until the first accepted stop. Poll detail until `runtime.status` is `stopped` to confirm cleanup and release running capacity. Closing Live or disconnecting CDP is not stop. Report unconfirmed cleanup after a bounded failure/retry period.
+7. Call `POST /cloud-browsers/{id}/stop` when done. Billing is 20 credits per started minute from readiness until stop and resource release. Poll detail until `runtime.status` is `stopped` to confirm cleanup and release running capacity. Closing Live or disconnecting CDP is not stop. Report unconfirmed cleanup after a bounded failure/retry period.
 
 Profile list/create/get/PATCH/DELETE/start/stop require an account API key. CDP and file endpoints also accept the documented signed-in session authentication. PATCH `browserSettings` replaces the whole object except omitted `cookies` retain the saved cookies; `cookies: []` clears them for the next start. `/cloud-browsers/launch` is removed and returns 410.
 
