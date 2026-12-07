@@ -9,7 +9,7 @@ This reference accompanies `scripts/cloud_browser.py`. The helper creates, lists
 - Start sends `{}` and reuses saved settings. `includeCdp` defaults to true; optional false omits CDP issuance. Start-body proxy/cookie fields do not override saved settings. Update the profile before changing them.
 - Start returns running status and attempts to return `runtime.cdpBaseUrl`, alongside the owner-authenticated `runtime.connectUrl`. A null CDP URL with `cdpErrorCode` can still mean a running browser. Fetch `/cloud-browsers/{id}/sessions/{sessionId}/cdp-endpoint` without restarting.
 - Profile IDs persist; session IDs change each run. Detail returns the profile directly, not wrapped in data.
-- Billing runs from readiness until the first accepted stop, at 1 credit per started minute. Running capacity includes starting/running/stopping, and is freed only once stopped. Closing Live or CDP is not stop.
+- Billing runs from readiness until stop and resource release, at 20 credits per started minute. Running capacity includes starting/running/stopping, and is freed only once stopped. Closing Live or CDP is not stop.
 - PATCH `browserSettings` replaces all saved settings except omitted cookies are retained; `cookies: []` clears them on next start. The removed `/cloud-browsers/launch` returns 410.
 
 ## CLI configuration
@@ -47,7 +47,7 @@ Stop has no request body. A 200 stopped response confirms shutdown; 202 means an
 
 - 400: correct saved settings, malformed proxy or country/proxy conflict; do not add a top-level proxy to start.
 - 401/403/404: check key, ownership and profile ID.
-- 402: resolve paid plan or credits before retrying.
+- 402: check the credit balance, requiredCredits and account entitlements before retrying.
 - 409: inspect existing runtime, saved-profile limit or running capacity; a stopping runtime still counts.
 - 502/503/504 or transport failure: preserve uncertainty and query profile state. Do not hot-loop starts or switch to an unintended direct route.
 
